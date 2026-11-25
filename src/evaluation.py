@@ -30,32 +30,32 @@ def train_test_split(X, y, test_size=0.2, seed=42):
 
 def k_fold(y, k=3, seed=42):
     rng = np.random.default_rng(seed)
-    folds = [[] for _ in range(k)]
+    folds = [[] for i in range(k)]
 
     for label in np.unique(y):
-        indices = np.where(y == label)[0]
-        rng.shuffle(indices)
-        parts = np.array_split(indices, k)
+        idx = np.where(y == label)[0]
+        rng.shuffle(idx)
+        parts = np.array_split(idx, k)
         for fold_id, part in enumerate(parts):
             folds[fold_id].extend(part.tolist())
 
     folds = [np.asarray(fold, dtype=int) for fold in folds]
     results = []
-    all_indices = np.arange(len(y))
+    all_idx = np.arange(len(y))
 
-    for validation_indices in folds:
-        train_indices = np.setdiff1d(all_indices, validation_indices)
-        results.append((train_indices, validation_indices))
+    for validation_idx in folds:
+        train_idx = np.setdiff1d(all_idx, validation_idx)
+        results.append((train_idx, validation_idx))
     return results
 
 
 # Produce 0/1 vector for softmax
 def one_hot_encode(y):
     classes = np.unique(y)
-    class_to_index = {label: i for i, label in enumerate(classes)}
+    class_to_indx = {label: i for i, label in enumerate(classes)}
     encoded = np.zeros((len(y), len(classes)), dtype=float)
     for row, label in enumerate(y):
-        encoded[row, class_to_index[label]] = 1.0
+        encoded[row, class_to_indx[label]] = 1.0
     return encoded
 
 
@@ -77,7 +77,6 @@ def confusion_matrix(y_true, y_pred):
 # Compare learning rates and hidden-layer sizes
 def evaluate_configs(X_train, y_train, lr, hidden_sizes, k=3, seed=42):
 
-    classes = np.unique(y_train)
     folds = k_fold(y_train, k=k, seed=seed)
     results = []
 
@@ -92,8 +91,7 @@ def evaluate_configs(X_train, y_train, lr, hidden_sizes, k=3, seed=42):
                 score = accuracy(y_train[val_idx], predictions)
                 fold_scores.append(score)
                 print(
-                    f"LR={learning_rate:g}, hidden={size}, fold={fold_number}: "
-                    f"accuracy={score:.3f}"
+                    f"Fold {fold_number} (lr={learning_rate}, hidden={size}) -> accuracy: {score:.3f}"
                 )
 
             results.append(
@@ -102,7 +100,6 @@ def evaluate_configs(X_train, y_train, lr, hidden_sizes, k=3, seed=42):
                     "hidden_sizes": size,
                     "fold_accuracies": fold_scores,
                     "mean_accuracy": float(np.mean(fold_scores)),
-                    "std_accuracy": float(np.std(fold_scores)),
                 }
             )
 
@@ -114,18 +111,17 @@ def evaluate_configs(X_train, y_train, lr, hidden_sizes, k=3, seed=42):
 def plot_config_results(results):
     labels = [f"LR={r['learning_rate']}, size={r['hidden_sizes']}" for r in results]
     means = [r["mean_accuracy"] for r in results]
-    errors = [r["std_accuracy"] for r in results]
 
     plt.figure(figsize=(10, 5))
-    positions = np.arange(len(results))
-    plt.bar(positions, means, yerr=errors, capsize=4)
-    plt.xticks(positions, labels, rotation=35, ha="right")
+    pos = np.arange(len(results))
+    plt.bar(pos, means)
+    plt.xticks(pos, labels, rotation=35, ha="right")
     plt.ylabel("Validation accuracy")
-    plt.ylim(0, 1)
     plt.title("K-fold validation results")
     plt.grid(axis="y", alpha=0.3)
     plt.tight_layout()
-    plt.show()
+    plt.savefig("../figs/config_results.png")
+    plt.close()
 
 
 def plot_confusion_matrix(matrix):
@@ -152,7 +148,8 @@ def plot_confusion_matrix(matrix):
             )
 
     plt.tight_layout()
-    plt.show()
+    plt.savefig("../figs/confusion_matrix_results.png")
+    plt.close()
 
 
 # Correct vs incorrect test predictions
@@ -164,4 +161,5 @@ def plot_test_accuracy(y_test, y_pred):
     plt.ylabel("Number of samples")
     plt.title("Final test predictions")
     plt.tight_layout()
-    plt.show()
+    plt.savefig("../figs/test_accuracy.png")
+    plt.close()
