@@ -30,6 +30,8 @@ Indices:
 """
 
 from itertools import pairwise
+from pathlib import Path
+from typing import Any, Self
 
 import numpy as np
 
@@ -51,10 +53,11 @@ def softmax(
 
     Notes
     -----
-    p_ij = exp(z_ij) / Σ_l exp(z_il)
+    p_ij = exp(z_ij - m_i) / Σ_l exp(z_il - m_i), where:
+        m_i ... arbitrary shift for numerical stability
     """
 
-    exp_z = np.exp(z)
+    exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
 
     return exp_z / np.sum(exp_z, axis=1, keepdims=True)
 
@@ -128,14 +131,14 @@ def softmax_cross_entropy(
 
     Notes
     -----
-    C = -1/N Σ_ij ln(p_ij) * [y_ij = 1], where:
-        p_ij = softmax(z)_ij
+    C = -1/N Σ_i ln(p_ic), where:
+        p_ic = softmax(z)_ic
     """
 
     N = y.shape[0]
     p = softmax(z)
 
-    return -1 / N * np.sum(np.log(p) * (y == 1))
+    return -1 / N * np.sum(np.log(p[y == 1]))
 
 
 def softmax_cross_entropy_grad(
@@ -324,17 +327,29 @@ def backward_propagation(
 class Classifier:
     hidden_sizes: list[int]
     learning_rate: float
+    weight_decay: float
+    stop_tolerance: float
+    max_epochs: int
+
+    rng: np.random.Generator
 
     Ws: list[np.ndarray]
     bs: list[np.ndarray]
+    Cs: list[float]
 
     def __init__(
         self,
         hidden_sizes: list[int],
         learning_rate: float,
+        weight_decay: float = 1e-4,
+        stop_tolerance: float = 1e-6,
+        max_epochs: int = 15_000,
     ):
         self.hidden_sizes = hidden_sizes
         self.learning_rate = learning_rate
+        self.weight_decay = weight_decay
+        self.stop_tolerance = stop_tolerance
+        self.max_epochs = max_epochs
 
         self.rng = np.random.default_rng(42)
 
@@ -342,9 +357,10 @@ class Classifier:
         self,
         x: np.ndarray,
         y: np.ndarray,
-    ) -> None:
+    ) -> Self:
         self.Ws = []
         self.bs = []
+        self.Cs = []
 
         for d_in, d_out in pairwise([x.shape[1], *self.hidden_sizes, y.shape[1]]):
             W = self.rng.normal(0.0, np.sqrt(2.0 / d_in), size=(d_in, d_out))
@@ -355,7 +371,7 @@ class Classifier:
 
         C_prev = np.inf
 
-        for i in range(5000):
+        for _ in range(self.max_epochs):
             hs, z = forward_propagation(x, self.Ws, self.bs)
 
             C = softmax_cross_entropy(z, y)
@@ -364,15 +380,19 @@ class Classifier:
             nabla_Ws, nabla_bs = backward_propagation(nabla_z, hs, self.Ws)
 
             for W, nabla_W in zip(self.Ws, nabla_Ws):
-                W -= self.learning_rate * nabla_W
+                W -= self.learning_rate * (nabla_W + self.weight_decay * W)
 
             for b, nabla_b in zip(self.bs, nabla_bs):
                 b -= self.learning_rate * nabla_b
 
-            if abs(C_prev - C) < 1e-6:
+            self.Cs.append(C)
+
+            if abs(C_prev - C) < self.stop_tolerance:
                 break
 
             C_prev = C
+
+        return self
 
     def predict_proba(
         self,
@@ -389,3 +409,44 @@ class Classifier:
         _, z = forward_propagation(x, self.Ws, self.bs)
 
         return np.argmax(z, axis=1)
+
+    def save(
+        self,
+        path: Path,
+    ) -> Self:
+        data: dict[str, Any] = {
+            "hidden_sizes": self.hidden_sizes,
+            "learning_rate": self.learning_rate,
+            "weight_decay": self.weight_decay,
+            "stop_tolerance": self.stop_tolerance,
+            "max_epochs": self.max_epochs,
+            **{f"W{i}": W for i, W in enumerate(self.Ws)},
+            **{f"b{i}": b for i, b in enumerate(self.bs)},
+            "Cs": self.Cs,
+        }
+
+        np.savez(path, **data)
+
+        return self
+
+    @classmethod
+    def load(
+        cls,
+        path: Path,
+    ) -> Self:
+        with np.load(path) as data:
+            classifier = cls(
+                hidden_sizes=data["hidden_sizes"].tolist(),
+                learning_rate=data["learning_rate"].item(),
+                weight_decay=data["weight_decay"].item(),
+                stop_tolerance=data["stop_tolerance"].item(),
+                max_epochs=data["max_epochs"].item(),
+            )
+
+            L = len(classifier.hidden_sizes) + 1
+
+            classifier.Ws = [data[f"W{i}"] for i in range(L)]
+            classifier.bs = [data[f"b{i}"] for i in range(L)]
+            classifier.Cs = data["Cs"].tolist()
+
+        return classifier
