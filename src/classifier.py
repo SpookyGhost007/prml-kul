@@ -12,6 +12,7 @@ Values:
     z     ... Layer pre-activation values
     h     ... Layer activation values
     p     ... Output layer class probabilities
+    ln p  ... Output layer class log-probabilities
     y     ... Output layer one-hot target values
     C     ... Mean cross entropy loss value
 
@@ -25,7 +26,7 @@ Indices:
     i     ... Sample index (dimension N)
     j     ... Current layer neuron index (dimension d or d_out)
     k     ... Previous layer neuron index (dimension d_in)
-    l     ... Current layer summation index (dimension d)
+    l     ... Current layer summation index (dimension d or d_out)
     c     ... Target class index (dimension d_out)
 """
 
@@ -43,12 +44,12 @@ def softmax(
 
     Parameters
     ----------
-    z : np.ndarray of shape (N, d)
+    z : np.ndarray of shape (N, d_out)
         Output layer pre-activation values
 
     Returns
     -------
-    np.ndarray of shape (N, d)
+    np.ndarray of shape (N, d_out)
         Output layer class probabilities p
 
     Notes
@@ -57,9 +58,35 @@ def softmax(
         m_i ... arbitrary shift for numerical stability
     """
 
-    exp_z = np.exp(z - np.max(z, axis=1, keepdims=True))
+    z = z - np.max(z, axis=1, keepdims=True)
 
-    return exp_z / np.sum(exp_z, axis=1, keepdims=True)
+    return np.exp(z) / np.sum(np.exp(z), axis=1, keepdims=True)
+
+
+def log_softmax(
+    z: np.ndarray,
+) -> np.ndarray:
+    """Compute the softmax log-probabilities.
+
+    Parameters
+    ----------
+    z : np.ndarray of shape (N, d_out)
+        Output layer pre-activation values
+
+    Returns
+    -------
+    np.ndarray of shape (N, d_out)
+        Output layer class log-probabilities ln p
+
+    Notes
+    -----
+    ln p_ij = (z_ij - m_i) - ln Σ_l exp(z_il - m_i), where:
+        m_i ... arbitrary shift for numerical stability
+    """
+
+    z = z - np.max(z, axis=1, keepdims=True)
+
+    return z - np.log(np.sum(np.exp(z), axis=1, keepdims=True))
 
 
 def rectified_linear_unit(
@@ -105,7 +132,7 @@ def rectified_linear_unit_grad(
 
     Notes
     -----
-    ∇z_ij = ∇h_ij * [h_ij > 0]
+    ∇z_ij = ∇h_ij [h_ij > 0]
     """
 
     return nabla_h * (h > 0)
@@ -119,9 +146,9 @@ def softmax_cross_entropy(
 
     Parameters
     ----------
-    z : np.ndarray of shape (N, d)
+    z : np.ndarray of shape (N, d_out)
         Output layer pre-activation values
-    y : np.ndarray of shape (N, d)
+    y : np.ndarray of shape (N, d_out)
         Output layer one-hot target values
 
     Returns
@@ -131,14 +158,14 @@ def softmax_cross_entropy(
 
     Notes
     -----
-    C = -1/N Σ_i ln(p_ic), where:
-        p_ic = softmax(z)_ic
+    C = -1/N Σ_i Σ_j ln p_ij y_ij, where:
+        ln p_ij = log_softmax(z)_ij
     """
 
     N = y.shape[0]
-    p = softmax(z)
+    log_p = log_softmax(z)
 
-    return -1 / N * np.sum(np.log(p[y == 1]))
+    return -1 / N * np.sum(log_p * y)
 
 
 def softmax_cross_entropy_grad(
@@ -149,14 +176,14 @@ def softmax_cross_entropy_grad(
 
     Parameters
     ----------
-    z : np.ndarray of shape (N, d)
+    z : np.ndarray of shape (N, d_out)
         Output layer pre-activation values
-    y : np.ndarray of shape (N, d)
+    y : np.ndarray of shape (N, d_out)
         Output layer one-hot target values
 
     Returns
     -------
-    np.ndarray of shape (N, d)
+    np.ndarray of shape (N, d_out)
         Output layer pre-activation gradients ∇z
 
     Notes
@@ -165,10 +192,12 @@ def softmax_cross_entropy_grad(
         p_ij = softmax(z)_ij
 
     Derivation:
+        C = 1/N Σ_i C_i
         C_i = -ln(exp(z_ic) / Σ_l exp(z_il)) = ln Σ_l exp(z_il) - z_ic
         ∂C_i/∂z_ij = exp(z_ij) / Σ_l exp(z_il) - 1 = p_ij - 1 ... when j = c
         ∂C_i/∂z_ij = exp(z_ij) / Σ_l exp(z_il)     = p_ij     ... when j ≠ c
         ∂C_i/∂z_ij = p_ij - y_ij
+        ∂C/∂z_ij = 1/N (p_ij - y_ij)
     """
 
     N = y.shape[0]
@@ -266,7 +295,7 @@ def forward_propagation(
     Returns
     -------
     list of np.ndarray of shapes (N, d)
-        List of layer activation values (including input layer) hs
+        List of layer activation values (including input, excluding output layer) h
     np.ndarray of shape (N, d_out)
         Output layer pre-activation values z
     """
@@ -296,7 +325,7 @@ def backward_propagation(
     nabla_z : np.ndarray of shape (N, d_out)
         Output layer pre-activation gradients
     hs : list of np.ndarray of shapes (N, d)
-        List of layer activation values (including input layer)
+        List of layer activation values (including input, excluding output layer)
     Ws : list of np.ndarray of shapes (d_in, d_out)
         List of layer weight matrices
 
@@ -325,13 +354,36 @@ def backward_propagation(
 
 
 class Classifier:
+    """Multilayer perceptron classifier with ReLU, softmax and cross entropy.
+
+    Parameters
+    ----------
+    hidden_sizes : list of int
+        List of hidden layer neuron counts
+    learning_rate : float
+        Gradient descent step size
+    stop_tolerance : float, default=1e-6
+        Minimum loss change between training epochs
+    max_epochs : int, default=15_000
+        Maximum number of training epochs
+    seed : int, default=42
+        Weight initialization random seed
+
+    Attributes
+    ----------
+    Ws : list of np.ndarray of shapes (d_in, d_out)
+        List of layer weight matrices
+    bs : list of np.ndarray of shapes (d_out,)
+        List of layer bias values
+    Cs : list of float
+        List of mean cross entropy loss values
+    """
+
     hidden_sizes: list[int]
     learning_rate: float
-    weight_decay: float
     stop_tolerance: float
     max_epochs: int
-
-    rng: np.random.Generator
+    seed: int
 
     Ws: list[np.ndarray]
     bs: list[np.ndarray]
@@ -341,29 +393,49 @@ class Classifier:
         self,
         hidden_sizes: list[int],
         learning_rate: float,
-        weight_decay: float = 1e-4,
         stop_tolerance: float = 1e-6,
         max_epochs: int = 15_000,
+        seed: int = 42,
     ):
         self.hidden_sizes = hidden_sizes
         self.learning_rate = learning_rate
-        self.weight_decay = weight_decay
         self.stop_tolerance = stop_tolerance
         self.max_epochs = max_epochs
-
-        self.rng = np.random.default_rng(42)
+        self.seed = seed
 
     def fit(
         self,
         x: np.ndarray,
         y: np.ndarray,
     ) -> Self:
+        """Train the classifier.
+
+        Parameters
+        ----------
+        x : np.ndarray of shape (N, d_in)
+            Input layer activation values
+        y : np.ndarray of shape (N, d_out)
+            Output layer one-hot target values
+
+        Returns
+        -------
+        Classifier
+            Trained classifier
+
+        Notes
+        -----
+        W = W - learning_rate ∇W
+        b = b - learning_rate ∇b
+        """
+
+        rng = np.random.default_rng(self.seed)
+
         self.Ws = []
         self.bs = []
         self.Cs = []
 
         for d_in, d_out in pairwise([x.shape[1], *self.hidden_sizes, y.shape[1]]):
-            W = self.rng.normal(0.0, np.sqrt(2.0 / d_in), size=(d_in, d_out))
+            W = rng.normal(0.0, np.sqrt(2.0 / d_in), size=(d_in, d_out))
             b = np.zeros(d_out)
 
             self.Ws.append(W)
@@ -380,7 +452,7 @@ class Classifier:
             nabla_Ws, nabla_bs = backward_propagation(nabla_z, hs, self.Ws)
 
             for W, nabla_W in zip(self.Ws, nabla_Ws):
-                W -= self.learning_rate * (nabla_W + self.weight_decay * W)
+                W -= self.learning_rate * nabla_W
 
             for b, nabla_b in zip(self.bs, nabla_bs):
                 b -= self.learning_rate * nabla_b
@@ -398,6 +470,19 @@ class Classifier:
         self,
         x: np.ndarray,
     ) -> np.ndarray:
+        """Predict the class probabilities.
+
+        Parameters
+        ----------
+        x : np.ndarray of shape (N, d_in)
+            Input layer activation values
+
+        Returns
+        -------
+        np.ndarray of shape (N, d_out)
+            Output layer class probabilities p
+        """
+
         _, z = forward_propagation(x, self.Ws, self.bs)
 
         return softmax(z)
@@ -406,6 +491,19 @@ class Classifier:
         self,
         x: np.ndarray,
     ) -> np.ndarray:
+        """Predict the class indices.
+
+        Parameters
+        ----------
+        x : np.ndarray of shape (N, d_in)
+            Input layer activation values
+
+        Returns
+        -------
+        np.ndarray of shape (N,)
+            Output layer class indices
+        """
+
         _, z = forward_propagation(x, self.Ws, self.bs)
 
         return np.argmax(z, axis=1)
@@ -414,18 +512,31 @@ class Classifier:
         self,
         path: Path,
     ) -> Self:
+        """Save the classifier to a file.
+
+        Parameters
+        ----------
+        path : Path
+            Output file path
+
+        Returns
+        -------
+        Classifier
+            Saved classifier
+        """
+
         data: dict[str, Any] = {
             "hidden_sizes": self.hidden_sizes,
             "learning_rate": self.learning_rate,
-            "weight_decay": self.weight_decay,
             "stop_tolerance": self.stop_tolerance,
             "max_epochs": self.max_epochs,
+            "seed": self.seed,
             **{f"W{i}": W for i, W in enumerate(self.Ws)},
             **{f"b{i}": b for i, b in enumerate(self.bs)},
             "Cs": self.Cs,
         }
 
-        np.savez(path, **data)
+        np.savez(path.with_suffix(".npz"), **data)
 
         return self
 
@@ -434,13 +545,26 @@ class Classifier:
         cls,
         path: Path,
     ) -> Self:
-        with np.load(path) as data:
+        """Load the classifier from a file.
+
+        Parameters
+        ----------
+        path : Path
+            Input file path
+
+        Returns
+        -------
+        Classifier
+            Loaded classifier
+        """
+
+        with np.load(path.with_suffix(".npz")) as data:
             classifier = cls(
                 hidden_sizes=data["hidden_sizes"].tolist(),
                 learning_rate=data["learning_rate"].item(),
-                weight_decay=data["weight_decay"].item(),
                 stop_tolerance=data["stop_tolerance"].item(),
                 max_epochs=data["max_epochs"].item(),
+                seed=data["seed"].item(),
             )
 
             L = len(classifier.hidden_sizes) + 1
