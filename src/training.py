@@ -86,3 +86,7 @@ cm = confusion_matrix(y_test, test_predictions)
 plot_config_results(conf_results)
 plot_confusion_matrix(cm)
 plot_test_accuracy(y_test, test_predictions)
+
+Classifier(hidden_sizes=best_hidden_sizes, learning_rate=best_learning_rate).fit(
+    X, one_hot_encode(labels)
+).save(Path("classifier_parameters.npz"))
