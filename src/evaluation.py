@@ -3,6 +3,11 @@
 Authors
 -------
 Vladislav Frolov <Vladislav.Frolov@student.lut.fi>
+
+Purpose
+-------
+Methods for splitting the data, one-hot encoding, cross-fold validation, 
+accuracy calculation, selecting parameters with the best performance, and visualization.
 """
 
 import matplotlib.pyplot as plt
@@ -11,8 +16,26 @@ import numpy as np
 from classifier import Classifier
 
 
-# Train/test split
-def train_test_split(X, y, test_size=0.2, seed=42):
+def train_test_split(
+    X: np.ndarray,
+    y: np.ndarray,
+    test_size: float = 0.2,
+    seed: int = 42,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Split data into train and test sets.
+
+    Parameters
+    ----------
+    X : np.ndarray of shape (N, ...)
+        Feature array
+    y : np.ndarray of shape (N,)
+        Class labels
+    test_size : float, default=0.2
+        Fraction of samples placed in the test set
+    seed : int, default=42
+        Seed for the random number generator
+    """
+
     rng = np.random.default_rng(seed)
     train_indices, test_indices = [], []
 
@@ -28,7 +51,23 @@ def train_test_split(X, y, test_size=0.2, seed=42):
     return X[train_indices], X[test_indices], y[train_indices], y[test_indices]
 
 
-def k_fold(y, k=3, seed=42):
+def k_fold(
+    y: np.ndarray,
+    k: int = 3,
+    seed: int = 42,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Generate stratified k-fold train and validation index splits.
+
+    Parameters
+    ----------
+    y : np.ndarray of shape (N,)
+        Class labels
+    k : int, default=3
+        Number of folds
+    seed : int, default=42
+        Seed for the random number generator
+    """
+
     rng = np.random.default_rng(seed)
     folds = [[] for i in range(k)]
 
@@ -50,7 +89,17 @@ def k_fold(y, k=3, seed=42):
 
 
 # Produce 0/1 vector for softmax
-def one_hot_encode(y):
+def one_hot_encode(
+    y: np.ndarray,
+) -> np.ndarray:
+    """Convert labels into a one-hot encoded matrix.
+
+    Parameters
+    ----------
+    y : np.ndarray of shape (N,)
+        Class labels
+    """
+
     classes = np.unique(y)
     class_to_indx = {label: i for i, label in enumerate(classes)}
     encoded = np.zeros((len(y), len(classes)), dtype=float)
@@ -75,7 +124,31 @@ def confusion_matrix(y_true, y_pred):
 
 
 # Compare learning rates and hidden-layer sizes
-def evaluate_configs(X_train, y_train, lr, hidden_sizes, k=3, seed=42):
+def evaluate_configs(
+    X_train: np.ndarray,
+    y_train: np.ndarray,
+    lr: list[float],
+    hidden_sizes: list[list[int] | tuple[int, ...] | int],
+    k: int = 3,
+    seed: int = 42,
+) -> list[dict[str, object]]:
+    """Compare different learning rates and hidden-layers.
+
+    Parameters
+    ----------
+    X_train : np.ndarray of shape (N, ...)
+        Training feature array
+    y_train : np.ndarray of shape (N,)
+        Training class labels
+    lr : list of float
+        Learning rates
+    hidden_sizes : list
+        Hidden-layer configurations
+    k : int, default=3
+        Number of folds
+    seed : int, default=42
+        Seed for k-fold splitting
+    """
 
     folds = k_fold(y_train, k=k, seed=seed)
     results = []
@@ -108,7 +181,23 @@ def evaluate_configs(X_train, y_train, lr, hidden_sizes, k=3, seed=42):
 
 
 # Plot average validation accuracy for each tested configuration
-def plot_config_results(results):
+def plot_config_results(
+    results: list[dict[str, object]],
+) -> None:
+    """Plot and save a bar chart of mean validation accuracy for each configuration.
+
+    Parameters
+    ----------
+    results : list of dict
+        Dictionary of 'learning_rate', 'hidden_sizes', and 'mean_accuracy'
+        sorted by accuracy mean.
+
+    Returns
+    -------
+    None
+        Saves the figure as 'config_results.png'.
+    """
+
     labels = [f"LR={r['learning_rate']}, size={r['hidden_sizes']}" for r in results]
     means = [r["mean_accuracy"] for r in results]
 
@@ -124,7 +213,22 @@ def plot_config_results(results):
     plt.close()
 
 
-def plot_confusion_matrix(matrix):
+def plot_confusion_matrix(
+    matrix: np.ndarray,
+) -> None:
+    """Plot the confusion matrix and save it.
+
+    Parameters
+    ----------
+    matrix : np.ndarray of shape (10, 10)
+        Confusion matrix for digits 0 through 9.
+
+    Returns
+    -------
+    None
+        Saves the figure as 'confusion_matrix_results.png'.
+    """
+    
     plt.figure(figsize=(7, 6))
     plt.imshow(matrix, interpolation="nearest")
     plt.title("Test confusion matrix")
@@ -153,7 +257,25 @@ def plot_confusion_matrix(matrix):
 
 
 # Correct vs incorrect test predictions
-def plot_test_accuracy(y_test, y_pred):
+def plot_test_accuracy(
+    y_test: np.ndarray,
+    y_pred: np.ndarray,
+) -> None:
+    """Plot and save a bar chart of correct vs incorrect test predictions.
+
+    Parameters
+    ----------
+    y_test : np.ndarray of shape (N,)
+        True test labels
+    y_pred : np.ndarray of shape (N,)
+        Predicted test labels
+
+    Returns
+    -------
+    None
+        Saves the figure ass 'test_accuracy.png'.
+    """
+
     correct = int(np.sum(y_test == y_pred))
     incorrect = len(y_test) - correct
     plt.figure(figsize=(5, 4))
