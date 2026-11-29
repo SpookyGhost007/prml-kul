@@ -3,6 +3,14 @@
 Authors
 -------
 Vladislav Frolov <Vladislav.Frolov@student.lut.fi>
+
+Purpose
+-------
+
+Train and evaluate a classifier on the 3-D digits dataset,
+select the best learning rate and hidden-layer configuration using
+k-fold cross-validation, save the trained model parameters, test the
+model to tthe unseen test set and visualize the results.
 """
 
 from pathlib import Path
@@ -74,15 +82,15 @@ best_model.fit(X_train, y_train_one_hot)
 # Save the best performing model
 best_model.save(Path("classifier_parameters.npz"))
 
+# Test in on the test set
 test_predictions_indices = best_model.predict(X_test)
 test_predictions = classes[test_predictions_indices]
-
 test_accuracy = accuracy(y_test, test_predictions)
 print(f"Final test accuracy: {test_accuracy:.3f} ({test_accuracy * 100:.1f}%)")
 
 cm = confusion_matrix(y_test, test_predictions)
 
-# Plot results
+# Plot the results
 plot_config_results(conf_results)
 plot_confusion_matrix(cm)
 plot_test_accuracy(y_test, test_predictions)

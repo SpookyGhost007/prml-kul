@@ -56,7 +56,7 @@ def k_fold(
     k: int = 3,
     seed: int = 42,
 ) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Generate stratified k-fold train and validation index splits.
+    """Generate k-fold splits.
 
     Parameters
     ----------
@@ -228,7 +228,7 @@ def plot_confusion_matrix(
     None
         Saves the figure as 'confusion_matrix_results.png'.
     """
-    
+
     plt.figure(figsize=(7, 6))
     plt.imshow(matrix, interpolation="nearest")
     plt.title("Test confusion matrix")
