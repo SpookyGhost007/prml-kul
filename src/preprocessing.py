@@ -1,8 +1,28 @@
-"""Digits 3-D preprocessing
+"""Digits 3-D preprocessing.
 
 Authors
 -------
 Ondřej Beneš <Ondrej.Benes@student.lut.fi>
+
+Purpose
+-------
+Loads digit-stroke CSV files from the training archive, explores the raw
+trajectories, converts each stroke into 32 ordered 2D points (64 features),
+and saves plots of the preprocessed strokes.
+
+Usage
+-----
+Expected directory layout:
+    project_directory/
+        digits_3d_training_data.zip
+        preprocessed_digits/
+        source_directory/
+            preprocess_digits.py
+
+Run from any working directory with:
+    python path/to/source_directory/preprocess_digits.py
+
+Input and output paths are resolved relative to this script's location.
 """
 
 import re
@@ -13,7 +33,11 @@ from zipfile import ZipFile
 import matplotlib.pyplot as plt
 import numpy as np
 
-DATA_ZIP = Path("../digits_3d_training_data.zip")
+# Resolve paths relative to this script, assuming the archive and output
+# directory are in the project directory one level above the script.
+SCRIPT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = SCRIPT_DIR.parent
+DATA_ZIP = PROJECT_DIR / "digits_3d_training_data.zip"
 N_POINTS = 32
 INVALID_ENTRIES = [
     "stroke_1_0032",
@@ -25,7 +49,37 @@ INVALID_ENTRIES = [
 
 
 # Load the CSV trajectories and labels
-def load_dataset(zip_path):
+def load_dataset(zip_path, explore=False):
+    """Load trajectories and digit labels from a ZIP archive.
+
+    Reads CSV files in sorted order, skips filenames listed in
+    ``INVALID_ENTRIES``, extracts the digit label from each filename,
+    and preprocesses each stroke. Raw data exploration is performed
+    only when the ``explore`` parameter is set to True.
+
+    Usage
+    -----
+    ``X, labels, filenames = load_dataset(DATA_ZIP)``
+    ``X, labels, filenames = load_dataset(DATA_ZIP, explore=True)``
+
+    Parameters
+    ----------
+    zip_path : pathlib.Path or str
+        Path to the ZIP archive containing the stroke CSV files.
+    explore : bool, optional
+        If True, prints descriptive statistics about the raw trajectories
+        before preprocessing. Defaults to False.
+
+    Returns
+    -------
+    X : numpy.ndarray
+        Preprocessed data. Each row contains 64 values representing
+        32 ordered 2D points.
+    labels : numpy.ndarray
+        Integer digit label corresponding to each row in ``X``.
+    names : list of str
+        Archive filenames corresponding to the rows in ``X``.
+    """
     raw_trajectories, y, names = [], [], []
 
     with ZipFile(zip_path) as archive:
@@ -48,7 +102,8 @@ def load_dataset(zip_path):
             names.append(name)  # filename
 
     # Raw data exploration
-    explore_dataset(raw_trajectories)
+    if explore:
+        explore_dataset(raw_trajectories)
 
     # Preprocess all trajectories
     X = np.asarray(
@@ -60,6 +115,27 @@ def load_dataset(zip_path):
 
 # Data exploration
 def explore_dataset(trajectories):
+    """Print summary statistics describing the raw trajectories.
+
+    Reports the number of strokes and recorded points, trajectory-length
+    statistics, counts of non-finite and all-zero points, and distances
+    between consecutive points.
+
+    Usage
+    -----
+    ``explore_dataset(raw_trajectories)``
+
+    Parameters
+    ----------
+    trajectories : sequence of numpy.ndarray
+        Raw strokes. Each stroke is expected to be an M-by-3 array, with
+        one (x, y, z) coordinate triplet per row.
+
+    Returns
+    -------
+    None
+        Prints the exploration results to the console.
+    """
     lengths = np.array([len(p) for p in trajectories])
 
     all_points = np.vstack(trajectories)
@@ -93,6 +169,30 @@ def explore_dataset(trajectories):
 
 # Clean, smooth, project to the PCA plane, resample, and normalize one stroke
 def preprocess_stroke(points):
+    """Convert one 3D stroke into a normalized 64-value feature vector.
+
+    The function removes selected invalid and duplicate points, smooths the
+    trajectory, estimates a best-fit plane with PCA, projects the points
+    into 2D, resamples the trajectory to ``N_POINTS`` points, and centres
+    and scales the result while preserving its aspect ratio.
+
+    Usage
+    -----
+    ``feature_vector = preprocess_stroke(points)``
+
+    Parameters
+    ----------
+    points : numpy.ndarray
+        Input stroke as an M-by-3 array. Each row contains an (x, y, z)
+        coordinate triplet.
+
+    Returns
+    -------
+    numpy.ndarray
+        Flattened feature vector containing ``2 * N_POINTS`` values.
+        With ``N_POINTS = 32``, the output has 64 values ordered as
+        (x1, y1, x2, y2, ..., x32, y32).
+    """
     points = np.asarray(points, dtype=float)
 
     # Remove non-finite points
@@ -178,7 +278,7 @@ if __name__ == "__main__":
     X, labels, filenames = load_dataset(DATA_ZIP)
 
     # Create output directory
-    output_dir = Path("../preprocessed_digits")
+    output_dir = PROJECT_DIR / "preprocessed_digits"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"Loaded samples: {len(X)}")
