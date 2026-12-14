@@ -248,7 +248,7 @@ def plot_confusion_matrix(
                 str(matrix[row, col]),
                 ha="center",
                 va="center",
-                color="white" if matrix[row, col] > threshold else "black",
+                color="black" if matrix[row, col] > threshold else "white",
             )
 
     plt.tight_layout()
